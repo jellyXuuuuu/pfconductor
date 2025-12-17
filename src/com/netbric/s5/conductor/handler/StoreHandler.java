@@ -20,6 +20,7 @@ import com.netbric.s5.orm.S5Database;
 import com.netbric.s5.orm.StoreNode;
 import com.netbric.s5.orm.Tray;
 import com.netbric.s5.orm.Status;
+import java.util.ArrayList;
 
 /**
  * handle all request related with store node, include - add - delete - query
@@ -236,6 +237,10 @@ public class StoreHandler
 	{
 		String op = request.getParameter("op");
 		String hostid = request.getParameter("id"); // node_name
+		// 首先获取t_port内容, get t_port from database
+		List<Port> ports = S5Database.getInstance().sql("select t_port.* from t_port, t_store where t_port.store_id=t_store.id and (t_store.status=? or t_store.status=?)",
+				Status.OK, Status.MAINTAIN).results(Port.class);   //Port.DATA, Port.REPLICATING
+
 		if (StringUtils.isEmpty(hostid))
 			return new RestfulReply(op, RetCode.INVALID_ARG, "Invalid argument: id");
 		try
@@ -247,8 +252,11 @@ public class StoreHandler
 			RestfulReply r = new RestfulReply(op);
 			boolean allok = true;
 			String[] ethArray = null;
-			if (0 != executer.execute("echo `ip -4 -o addr|grep 'eno'|awk '{print $2}'`"))  // eth
+
+			String nicCmd = "echo `ip -4 -o addr|grep -E 'eth|eno|ens|enp|wl|ww'|awk '{print $2}'`";
+			if (0 != executer.execute(nicCmd))  // eth
 			{
+				System.out.println("nicCmd failed");
 			    r.setFail(-1, executer.getStdout());
 				allok = false;
 			}
@@ -257,8 +265,10 @@ public class StoreHandler
 				String result1 = executer.getStdout();
 				result1 = result1.replace("\n", "");
 				ethArray = result1.split(" ");
+				// System.out.println("[DEBUG] ipArray content: " + Arrays.toString(ethArray));
 			}
-			if (0 != executer.execute("echo `ip -4 -o addr|grep 'eno'|awk '{print $4}'|awk -F/ '{print $1}'`"))   // eth
+			String ipCmd = "echo `ip -4 -o addr|grep -E 'eth|eno|ens|enp|wl|ww'|awk '{print $4}'|awk -F/ '{print $1}'`";
+			if (allok && 0 != executer.execute(ipCmd))   // eth
 			{
                 r.setFail(-1, executer.getStdout());
 				allok = false;
@@ -268,21 +278,55 @@ public class StoreHandler
 				String result = executer.getStdout();
 				result = result.replace("\n", "");
 				String[] ipArray = result.split(" ");
-                ListNodePortReply rl = new ListNodePortReply(op);
-				rl.ports=  new Port[ipArray.length];
+				// System.out.println("[DEBUG] ipArray content: " + Arrays.toString(ipArray));
+
+				ListNodePortReply rl = new ListNodePortReply(op);
+				List<Port> currentIpMatchedPorts = new ArrayList<>();
+
+				String[] nicPrefixes = {"eth", "eno", "ens", "enp", "wl", "ww"};
 				for (int i = 0; i < ipArray.length; i++)
 				{
 					String ip = ipArray[i];
+					// System.out.println("[DEBUG] ipArray content: " + ip);
 					HashMap<String, String> map = new HashMap<String, String>();
+					if (ip.isEmpty()) {
+						r.setFail(-1, "Empty IP found in ipArray at index: " + i);
+						break;
+					}
+					if (i >= ethArray.length) {
+						continue;
+					}
 					String portName = ethArray[i];
-					if (!portName.contains("eth"))
+					boolean isMatch = false;
+
+					for (String prefix : nicPrefixes) {
+						if (portName.startsWith(prefix)) {
+							isMatch = true;
+							break;
+						}
+					}
+
+					if (!isMatch)
 					{
 						continue;
 					}
-                    rl.ports[i] = new Port();
-					rl.ports[i].ip_addr = ip;
-					rl.ports[i].name = ethArray[i];
+
+					for (Port dbPort : ports) {
+						if (ip.equals(dbPort.ip_addr)) {
+							currentIpMatchedPorts.add(dbPort);
+						}
+					}
+					if (currentIpMatchedPorts.isEmpty()) {
+						r.setFail(-1, "IP " + ip + " not found in t_port database");
+						break;
+					}
 				}
+				rl.ports=  new Port[currentIpMatchedPorts.size()];
+				for (int i = 0; i < currentIpMatchedPorts.size(); i++)
+				{
+					rl.ports[i] = currentIpMatchedPorts.get(i);
+				}
+
 				r=rl;
 			}
 			if (!allok)

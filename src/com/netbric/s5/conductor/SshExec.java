@@ -41,8 +41,7 @@ public class SshExec
 		cl.addArgument("-T");
 		// cl.addArgument("-n"); //use ssh
 		cl.addArgument("-pw"); // plink
-		// cl.addArgument("123456"); // plink
-		cl.addArgument("Flysl1ce");  //122:flyslice
+		cl.addArgument("123456"); // plink
 		cl.addArgument("-l");
 		cl.addArgument("root");
 

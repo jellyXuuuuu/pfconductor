@@ -168,8 +168,9 @@ public class CliMain
 			});
 
 			sp=sps.addParser("list_port");
-			sp.description("List port info");
+			sp.description("List port info, Notice: port_id is not the port name, using store_id; Fisrt time need to use shell cmd \n `plink -T -pw $pwd -l root $ip` \n(e.g. plink -T -pw 123456 -l root 127.0.0.1), otherwise no authentation.");
 			sp.addArgument("-i").help("Node Id name to check the port").required(true).metavar("node_id");
+			// sp.addArgument("-p").help("port to check the port").required(true).metavar("port_id");
 			sp.setDefault("__func", new CmdRunner() {
 				@Override
 				public void run(Namespace cmd, Config cfg) throws Exception {
@@ -416,23 +417,28 @@ public class CliMain
 	}
 	static void cmd_list_port(Namespace cmd, Config cfg) throws Exception {
 		String id = cmd.getString("i");
-		System.out.println("id:" + id);
 		ListNodePortReply r = SimpleHttpRpc.invokeConductor(cfg, "list_port", ListNodePortReply.class,
 						"id", id);
 		if(r.retCode == RetCode.OK)
 		logger.info("Succeed list_port");
 		else
 			throw new IOException(String.format("Failed to list_port , code:%d, reason:%s", r.retCode, r.reason));
-		String [] header = { "Name", "IP Address", "Store Id", "Purpose"}; // "Status",
+		String [] header = { "IP Address", "Store Id", "Purpose", "Status"}; // "Name",
 
 		String[][] data = new String[r.ports.length][];
 		for (int i = 0; i < r.ports.length; i++) {
-			data[i] = new String[]{
-				r.ports[i].name,
-				r.ports[i].ip_addr,
-				Long.toString(r.ports[i].store_id),
-				Long.toString(r.ports[i].purpose),
-				// r.ports[i].status
+			String purposeStr;
+			if (r.ports[i].purpose == 0) {
+				purposeStr = "DATA";
+			} else {
+				purposeStr = "REPLICATING";
+			}
+			data[i] = new String[]{ 
+				r.ports[i].ip_addr, 
+				Long.toString(r.ports[i].store_id), 
+				// Long.toString(r.ports[i].purpose),
+				purposeStr,
+				r.ports[i].status,
 			};
 		}
 		ASCIITable.getInstance().printTable(header, data);
